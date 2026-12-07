@@ -6,11 +6,11 @@ import { Bell, Search, ChevronDown, Menu } from 'lucide-react'
 
 export function RootLayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const isLoginPage = pathname === '/login'
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  if (isLoginPage) return <>{children}</>
+  const isPublicPage = pathname === '/login' || pathname.startsWith('/verify/') || pathname.startsWith('/followup/')
+  if (isPublicPage) return <>{children}</>
 
   const sidebarWidth = collapsed ? 68 : 256
 
