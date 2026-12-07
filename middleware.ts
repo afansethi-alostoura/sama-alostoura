@@ -94,6 +94,11 @@ export async function middleware(request: NextRequest) {
   try {
     const { pathname } = request.nextUrl
 
+    // Always allow static files (images, fonts, etc.)
+    if (/\.(?:png|jpg|jpeg|gif|svg|ico|webp|pdf|woff|woff2|ttf|otf|mp4|mp3|wav)$/i.test(pathname)) {
+      return NextResponse.next()
+    }
+
     // Always allow public paths (exact match)
     if (PUBLIC_PATHS.has(pathname)) return NextResponse.next()
 
@@ -150,5 +155,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|pdf|woff|woff2|ttf|otf|js|css|json|txt|xml|mp4|mp3|wav)).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)',],
 }
