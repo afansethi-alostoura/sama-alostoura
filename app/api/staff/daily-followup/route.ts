@@ -15,8 +15,8 @@ export const dynamic    = 'force-dynamic'
 export const maxDuration = 60
 
 // Roles that receive daily follow-up messages
+// CEO/Managing Director is excluded — they monitor via /whatsapp-hub
 const FOLLOWUP_ROLES = [
-  'Managing Director',
   'Project Manager',
   'Site Civil Engineer',
   'MEP Engineer / Coordinator',
@@ -245,7 +245,7 @@ async function runFollowup() {
   await ensureFollowupTable()
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL
-    ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://sama-alostoura.vercel.app')
+    ?? (process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://app.sabcconstruction.com'))
 
   const staff = await query(`
     SELECT id, name, role, department, phone FROM staff_members

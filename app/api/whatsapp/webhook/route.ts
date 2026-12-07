@@ -14,6 +14,7 @@ import { getAllStoredProjects } from '@/lib/projects-store'
 import { getAllProgress, saveProgress } from '@/lib/project-progress'
 import { generate, generateWithImage } from '@/lib/gemini'
 import { query as dbQuery, isDbConfigured } from '@/lib/db'
+import { generatePOPdf } from '@/lib/generate-po-pdf'
 
 const TOKEN    = () => process.env.META_WHATSAPP_TOKEN    ?? ''
 const PHONE_ID = () => process.env.META_WHATSAPP_PHONE_ID ?? ''
@@ -240,6 +241,28 @@ Return ONLY valid JSON:
     }
   }
 
+  // Drawings Q&A — delegate to drawing-qa API which cites sheet, logs to DB
+  if (parsed?.project_id && isDbConfigured()) {
+    const isQuestion = text.includes('?') || /\b(how|what|where|which|when|show|tell|explain|detail|spec|specification|dimension|size|depth|height|width|foundation|steel|rebar|column|beam|slab|tile|mep|pipe|duct|db|board)\b/i.test(text)
+    if (isQuestion) {
+      try {
+        const appUrl = process.env.NEXT_PUBLIC_APP_URL
+          ?? (process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://app.sabcconstruction.com'))
+        const qaRes = await fetch(`${appUrl}/api/projects/drawing-qa`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: parsed.project_id, project_name: parsed.project_name, question: text, asked_by: senderName, channel: 'whatsapp' }),
+        })
+        if (qaRes.ok) {
+          const qa = await qaRes.json() as { answer: string; sheet_ref: string | null; drawing_name: string | null }
+          const sheetLine = qa.sheet_ref ? `\n📄 *Sheet: ${qa.sheet_ref}*` : ''
+          await sendReply(from, `📐 *${parsed.project_name} — AI Engineer*${sheetLine}\n\n${qa.answer}`)
+          return
+        }
+      } catch (err) { console.error('[WhatsApp] drawings Q&A error:', err) }
+    }
+  }
+
   // Auto-create PR for material requests
   let prNumber: string | null = null
   if (parsed?.action_type === 'material_request' && parsed.parsed_data.materials && isDbConfigured()) {
@@ -252,11 +275,34 @@ Return ONLY valid JSON:
       requestedBy: senderName,
       from,
     })
+
+    // Generate PO PDF and send back via WhatsApp
+    if (prNumber) {
+      try {
+        const pdfBuf = await generatePOPdf({
+          prNumber,
+          date:        new Date().toLocaleDateString('en-AE', { day: '2-digit', month: 'short', year: 'numeric' }),
+          projectName: parsed.project_name ?? 'General',
+          requestedBy: senderName,
+          items: [{
+            description: parsed.parsed_data.materials,
+            qty:         parsed.parsed_data.quantity ?? '1',
+            unit:        '',
+            notes:       '',
+          }],
+        })
+        const docMediaId = await uploadDocumentToMeta(pdfBuf, `PO-${prNumber}.pdf`)
+        if (docMediaId) {
+          await sendWhatsAppDocument(from, docMediaId, `PO-${prNumber}.pdf`,
+            `🛒 Purchase Order #${prNumber} — ${parsed.project_name ?? 'Project'}\nPlease review and confirm quantities.`)
+        }
+      } catch (err) { console.error('[WhatsApp] PO PDF error:', err) }
+    }
   }
 
   let reply = parsed?.reply_message ?? '✅ Message received and logged.'
   if (autoApplied) reply += '\n\n📊 Dashboard updated automatically.'
-  if (prNumber)     reply += `\n\n🛒 *PR# ${prNumber} created* — procurement team notified.`
+  if (prNumber)     reply += `\n\n🛒 *PR# ${prNumber} created* — PDF sent.`
 
   await sendReply(from, reply)
 }
@@ -619,7 +665,7 @@ CEO_SUMMARY: (English, 2 sentences for the CEO. What was reported and any issues
   if (followup) {
     try {
       const appUrl = process.env.NEXT_PUBLIC_APP_URL
-        ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://sama-alostoura.vercel.app')
+        ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://app.sabcconstruction.com')
       await fetch(`${appUrl}/api/whatsapp/dispatch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -639,6 +685,50 @@ CEO_SUMMARY: (English, 2 sentences for the CEO. What was reported and any issues
   if (ceoPhone && ceoPhone !== from) {
     const ceoMsg = `📊 *Staff Update Received*\n👤 ${senderName} — ${followup?.staff_role ?? 'Staff'}\n🏗️ ${followup?.project_name ?? 'Project'}\n\n🎙️ *Transcript:* "${transcript}"\n\n💡 *AI Summary:* ${ceoSummary}`
     await sendReply(ceoPhone, ceoMsg)
+  }
+}
+
+// ─── Upload PDF document to Meta media ───────────────────────────────────────
+
+async function uploadDocumentToMeta(pdfBuf: Buffer, filename: string): Promise<string | null> {
+  const token   = TOKEN()
+  const phoneId = PHONE_ID()
+  if (!token || !phoneId) return null
+  try {
+    const form = new FormData()
+    form.append('file', new Blob([new Uint8Array(pdfBuf)], { type: 'application/pdf' }), filename)
+    form.append('type', 'application/pdf')
+    form.append('messaging_product', 'whatsapp')
+    const res  = await fetch(`https://graph.facebook.com/v20.0/${phoneId}/media`, {
+      method:  'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body:    form,
+    })
+    const data = await res.json() as { id?: string }
+    return data.id ?? null
+  } catch (err) {
+    console.error('[WhatsApp] uploadDocumentToMeta error:', err)
+    return null
+  }
+}
+
+async function sendWhatsAppDocument(to: string, mediaId: string, filename: string, caption: string) {
+  const token   = TOKEN()
+  const phoneId = PHONE_ID()
+  if (!token || !phoneId) return
+  try {
+    await fetch(`https://graph.facebook.com/v20.0/${phoneId}/messages`, {
+      method:  'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body:    JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type:     'document',
+        document: { id: mediaId, filename, caption },
+      }),
+    })
+  } catch (err) {
+    console.error('[WhatsApp] sendWhatsAppDocument error:', err)
   }
 }
 
