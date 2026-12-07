@@ -22,6 +22,8 @@ const PUBLIC_PATHS = new Set([
   '/api/projects/sync-all',
   '/api/whatsapp/webhook',
   '/api/whatsapp/dispatch',
+  '/api/projects/drawing-qa',
+  '/api/projects/drawings/upload-token',
   '/api/test-ai',
   '/api/staff/daily-followup',
 ])
@@ -148,5 +150,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)',],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|pdf|woff|woff2|ttf|otf|js|css|json|txt|xml|mp4|mp3|wav)).*)'],
 }
