@@ -247,7 +247,7 @@ Return ONLY valid JSON:
     if (isQuestion) {
       try {
         const appUrl = process.env.NEXT_PUBLIC_APP_URL
-          ?? (process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://app.sabcconstruction.com'))
+          ?? (process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://app.sabcconstruction.com'))
         const qaRes = await fetch(`${appUrl}/api/projects/drawing-qa`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -664,7 +664,7 @@ CEO_SUMMARY: (English, 2 sentences for the CEO. What was reported and any issues
   // 7. Run AI Dispatcher — split update into per-department tasks
   if (followup) {
     try {
-      const appUrl = process.env.NEXT_PUBLIC_APP_URL
+      const appUrl = process.env.APP_URL
         ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://app.sabcconstruction.com')
       await fetch(`${appUrl}/api/whatsapp/dispatch`, {
         method: 'POST',

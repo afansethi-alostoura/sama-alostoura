@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
     if (file.size > 20 * 1024 * 1024) return NextResponse.json({ error: 'Max 20 MB' }, { status: 400 })
 
     const id        = genId()
-    const siteUrl   = process.env.NEXT_PUBLIC_APP_URL || req.headers.get('origin') || 'https://app.sabcconstruction.com'
+    const siteUrl   = process.env.APP_URL || req.headers.get('origin') || 'https://app.sabcconstruction.com'
     const verifyUrl = `${siteUrl}/verify/${id}`
 
     const bytes    = await file.arrayBuffer()
